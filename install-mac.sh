@@ -37,6 +37,7 @@ mkdir -p "$INSTALL_DIR"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cp "$SCRIPT_DIR/server.js" "$INSTALL_DIR/server.js"
+cp -r "$SCRIPT_DIR/lib" "$INSTALL_DIR/lib" 2>/dev/null || true
 cp "$SCRIPT_DIR/package.json" "$INSTALL_DIR/package.json" 2>/dev/null || true
 chmod +x "$INSTALL_DIR/server.js"
 

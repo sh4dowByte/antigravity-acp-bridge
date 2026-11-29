@@ -30,6 +30,9 @@ if (-not (Test-Path $installDir)) {
 
 $scriptDir = $PSScriptRoot
 Copy-Item "$scriptDir\server.js" "$installDir\server.js" -Force
+if (Test-Path "$scriptDir\lib") {
+    Copy-Item "$scriptDir\lib" "$installDir\" -Recurse -Force
+}
 Copy-Item "$scriptDir\package.json" "$installDir\package.json" -Force -ErrorAction SilentlyContinue
 
 # 4. Copy CLI agy-fast

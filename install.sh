@@ -39,20 +39,22 @@ else
   echo -e "${GREEN}[OK] Binary agy terdeteksi di: ${AGY_PATH}${NC}"
 fi
 
-# 4. Copy files to /opt/agy-acp-bridge
+# 4. Link files to /opt/agy-acp-bridge (symlink for instant sync)
 INSTALL_DIR="/opt/agy-acp-bridge"
-echo -e "${BLUE}[INFO] Memasang file ke ${INSTALL_DIR}...${NC}"
+echo -e "${BLUE}[INFO] Memasang symlink file ke ${INSTALL_DIR}...${NC}"
 mkdir -p "$INSTALL_DIR"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cp "$SCRIPT_DIR/server.js" "$INSTALL_DIR/server.js"
+ln -sf "$SCRIPT_DIR/server.js" "$INSTALL_DIR/server.js"
+ln -sfn "$SCRIPT_DIR/lib" "$INSTALL_DIR/lib"
+ln -sf "$SCRIPT_DIR/mcp-server.js" "$INSTALL_DIR/mcp-server.js" 2>/dev/null || true
 cp "$SCRIPT_DIR/package.json" "$INSTALL_DIR/package.json" 2>/dev/null || true
-chmod +x "$INSTALL_DIR/server.js"
+chmod +x "$SCRIPT_DIR/server.js" "$INSTALL_DIR/server.js"
 
-# 5. Install agy-fast CLI
-echo -e "${BLUE}[INFO] Memasang CLI agy-fast ke /usr/local/bin/agy-fast...${NC}"
-cp "$SCRIPT_DIR/bin/agy-fast" /usr/local/bin/agy-fast
-chmod +x /usr/local/bin/agy-fast
+# 5. Install agy-fast CLI (symlink for instant sync)
+echo -e "${BLUE}[INFO] Memasang symlink CLI agy-fast ke /usr/local/bin/agy-fast...${NC}"
+ln -sf "$SCRIPT_DIR/bin/agy-fast" /usr/local/bin/agy-fast
+chmod +x "$SCRIPT_DIR/bin/agy-fast" /usr/local/bin/agy-fast
 
 # 6. Install Systemd Service
 echo -e "${BLUE}[INFO] Mendaftarkan systemd service agy-acp-bridge...${NC}"
