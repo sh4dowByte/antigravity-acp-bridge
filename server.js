@@ -578,28 +578,24 @@ function resolveTargetModelAndThought(modelName) {
 async function setModel(sessionId, modelName) {
   const { targetModel, thoughtLevel, fullModelId } = resolveTargetModelAndThought(modelName);
 
-  try {
-    await sendRpc('session/set_config_option', {
-      sessionId,
-      configId: 'model',
-      value: targetModel
-    });
-    sessionModels.set(sessionId, fullModelId);
-    log(`Model set to: ${targetModel} (${thoughtLevel}) [session: ${sessionId}]`);
-  } catch (err) {
+  sessionModels.set(sessionId, fullModelId);
+
+  // Send model and thought_level concurrently to eliminate sequential round-trip latency
+  const p1 = sendRpc('session/set_config_option', {
+    sessionId,
+    configId: 'model',
+    value: targetModel
+  }, 10000).catch((err) => {
     log(`Warning: Failed to set model ${targetModel}:`, err.message);
-  }
+  });
 
-  try {
-    await sendRpc('session/set_config_option', {
-      sessionId,
-      configId: 'thought_level',
-      value: thoughtLevel
-    });
-  } catch (err) {
-    // Some models do not expose thought_level
-  }
+  const p2 = sendRpc('session/set_config_option', {
+    sessionId,
+    configId: 'thought_level',
+    value: thoughtLevel
+  }, 10000).catch(() => {});
 
+  await Promise.all([p1, p2]);
   return fullModelId;
 }
 
@@ -931,21 +927,70 @@ const server = http.createServer(async (req, res) => {
 
       // Execute prompt inside session queue to prevent race conditions on parallel requests to same session
       await enqueueSessionTask(targetSessionId, async () => {
+        let toolCallEmitted = false;
+
         sessionListeners.set(targetSessionId, {
           onChunk: (chunk) => {
             fullText += chunk;
-            // When hasTools is true, buffer chunks so raw ```tool_call blocks are not leaked into the chat stream
-            if (!hasTools && stream && !res.writableEnded) {
-              if (isChatCompletion) {
-                res.write(`data: ${JSON.stringify({
-                  id: 'chatcmpl-' + targetSessionId,
-                  object: 'chat.completion.chunk',
-                  created: Math.floor(startTime / 1000),
-                  model: activeModel,
-                  choices: [{ index: 0, delta: { content: chunk }, finish_reason: null }]
-                })}\n\n`);
-              } else {
-                res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
+            if (toolCallEmitted) return;
+
+            if (hasTools && isChatCompletion) {
+              // Real-time fast path: as soon as a complete tool_call block is detected, emit immediately!
+              const { cleanText, toolCalls } = parseToolCallsFromText(fullText);
+              if (toolCalls.length > 0) {
+                toolCallEmitted = true;
+                log(`Instant tool call emitted (${Date.now() - startTime}ms): ${toolCalls.map(t => t.function.name).join(', ')}`);
+                if (stream && !res.writableEnded) {
+                  if (cleanText) {
+                    res.write(`data: ${JSON.stringify({
+                      id: 'chatcmpl-' + targetSessionId,
+                      object: 'chat.completion.chunk',
+                      created: Math.floor(startTime / 1000),
+                      model: activeModel,
+                      choices: [{ index: 0, delta: { content: cleanText }, finish_reason: null }]
+                    })}\n\n`);
+                  }
+                  res.write(`data: ${JSON.stringify({
+                    id: 'chatcmpl-' + targetSessionId,
+                    object: 'chat.completion.chunk',
+                    created: Math.floor(startTime / 1000),
+                    model: activeModel,
+                    choices: [{
+                      index: 0,
+                      delta: {
+                        tool_calls: toolCalls.map((tc, idx) => ({
+                          index: idx,
+                          id: tc.id,
+                          type: 'function',
+                          function: tc.function
+                        }))
+                      },
+                      finish_reason: 'tool_calls'
+                    }]
+                  })}\n\n`);
+                  res.write('data: [DONE]\n\n');
+                  res.end();
+                }
+                // Cancel remaining generation in ACP immediately to free up latency and resources
+                sendRpc('session/cancel', { sessionId: targetSessionId }, 3000).catch(() => {});
+                return;
+              }
+            }
+
+            // Stream normal chunk if not inside an unclosed tool_call block
+            if (stream && !res.writableEnded) {
+              if (!fullText.includes('```tool_call') && !fullText.includes('<tool_call>')) {
+                if (isChatCompletion) {
+                  res.write(`data: ${JSON.stringify({
+                    id: 'chatcmpl-' + targetSessionId,
+                    object: 'chat.completion.chunk',
+                    created: Math.floor(startTime / 1000),
+                    model: activeModel,
+                    choices: [{ index: 0, delta: { content: chunk }, finish_reason: null }]
+                  })}\n\n`);
+                } else {
+                  res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
+                }
               }
             }
           },
@@ -958,6 +1003,12 @@ const server = http.createServer(async (req, res) => {
           const rpcResult = await sendRpc('session/prompt', {
             sessionId: targetSessionId,
             prompt: promptBlocks
+          }).catch((err) => {
+            if (toolCallEmitted) {
+              // Ignore cancellation errors if tool call was already successfully emitted
+              return null;
+            }
+            throw err;
           });
 
           sessionListeners.delete(targetSessionId);
@@ -967,7 +1018,7 @@ const server = http.createServer(async (req, res) => {
           const { cleanText, toolCalls } = parseToolCallsFromText(fullText);
 
           if (stream) {
-            if (!res.writableEnded) {
+            if (!res.writableEnded && !toolCallEmitted) {
               if (isChatCompletion) {
                 if (toolCalls.length > 0) {
                   log(`Harness tool calls intercepted: ${toolCalls.map(t => t.function.name).join(', ')}`);
