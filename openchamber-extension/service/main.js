@@ -31,11 +31,13 @@ async function getStatusSectionData() {
 
     const rows = [];
 
-    // Header Note: Email & Plan
+    // Header Note: Email & Plan (fully dynamic)
+    const emailLabel = account.email || 'Akun Terhubung';
+    const planLabel = account.plan || 'Antigravity';
     rows.push({
       kind: 'note',
       id: 'quota-account-plan',
-      text: `Akun: ${account.email || 'gjuhdi@gmail.com'} · Plan: ${account.plan || 'Google AI Pro'}`,
+      text: `Akun: ${emailLabel} · Plan: ${planLabel}`,
       tone: 'info'
     });
 
