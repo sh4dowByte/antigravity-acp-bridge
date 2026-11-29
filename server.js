@@ -37,6 +37,7 @@ const pendingRequests = new Map(); // id -> { resolve, reject, timer, time }
 const sessionListeners = new Map(); // sessionId -> { onChunk, onTool }
 const sessionQueues = new Map(); // sessionId -> Promise (serialization queue to prevent race conditions)
 const sessionModels = new Map(); // sessionId -> activeModelId
+const sessionUsageMap = new Map(); // sessionId -> { used, size }
 const sessionsByCwd = new Map(); // cwd -> { sessionId, lastUsedAt }
 const sessionsByKey = new Map(); // sessionKey -> { sessionId, cwd, model, lastUsedAt }
 
@@ -204,6 +205,7 @@ async function closeSession(sessionId) {
   sessionListeners.delete(sessionId);
   sessionQueues.delete(sessionId);
   sessionModels.delete(sessionId);
+  sessionUsageMap.delete(sessionId);
 
   try {
     await sendRpc('session/close', { sessionId }, 10000);
@@ -599,6 +601,29 @@ async function setModel(sessionId, modelName) {
   return fullModelId;
 }
 
+function getCalculatedUsage(rpcUsage, promptText, fullText, sessionUsageData) {
+  let promptTokens = rpcUsage?.inputTokens;
+  if (!promptTokens && sessionUsageData?.used) {
+    promptTokens = sessionUsageData.used;
+  }
+  if (!promptTokens) {
+    promptTokens = Math.max(1, Math.ceil((promptText || '').length / 3.8));
+  }
+
+  let completionTokens = rpcUsage?.outputTokens;
+  if (!completionTokens) {
+    completionTokens = Math.max(1, Math.ceil((fullText || '').length / 3.8));
+  }
+
+  const totalTokens = rpcUsage?.totalTokens || (promptTokens + completionTokens);
+
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: totalTokens
+  };
+}
+
 function handleAcpMessage(msg) {
   // 1. Response to request
   if (msg.id !== undefined && pendingRequests.has(msg.id)) {
@@ -616,6 +641,9 @@ function handleAcpMessage(msg) {
   // 2. Notifications (session/update)
   if (msg.method === 'session/update' && msg.params) {
     const { sessionId, update } = msg.params;
+    if (update?.sessionUpdate === 'usage_update' && update.used !== undefined) {
+      sessionUsageMap.set(sessionId, update);
+    }
     const listener = sessionListeners.get(sessionId);
     if (!listener) return;
 
@@ -941,6 +969,7 @@ const server = http.createServer(async (req, res) => {
                 toolCallEmitted = true;
                 log(`Instant tool call emitted (${Date.now() - startTime}ms): ${toolCalls.map(t => t.function.name).join(', ')}`);
                 if (stream && !res.writableEnded) {
+                  const usageObj = getCalculatedUsage(null, promptText, fullText, sessionUsageMap.get(targetSessionId));
                   if (cleanText) {
                     res.write(`data: ${JSON.stringify({
                       id: 'chatcmpl-' + targetSessionId,
@@ -966,7 +995,16 @@ const server = http.createServer(async (req, res) => {
                         }))
                       },
                       finish_reason: 'tool_calls'
-                    }]
+                    }],
+                    usage: usageObj
+                  })}\n\n`);
+                  res.write(`data: ${JSON.stringify({
+                    id: 'chatcmpl-' + targetSessionId,
+                    object: 'chat.completion.chunk',
+                    created: Math.floor(startTime / 1000),
+                    model: activeModel,
+                    choices: [],
+                    usage: usageObj
                   })}\n\n`);
                   res.write('data: [DONE]\n\n');
                   res.end();
@@ -1017,6 +1055,8 @@ const server = http.createServer(async (req, res) => {
           // Check if the model invoked any OpenChamber harness tools
           const { cleanText, toolCalls } = parseToolCallsFromText(fullText);
 
+          const usageObj = getCalculatedUsage(rpcResult?.usage, promptText, fullText, sessionUsageMap.get(targetSessionId));
+
           if (stream) {
             if (!res.writableEnded && !toolCallEmitted) {
               if (isChatCompletion) {
@@ -1049,7 +1089,8 @@ const server = http.createServer(async (req, res) => {
                         }))
                       },
                       finish_reason: 'tool_calls'
-                    }]
+                    }],
+                    usage: usageObj
                   })}\n\n`);
                 } else {
                   // No tool call: flush buffered text if hasTools was true
@@ -1067,12 +1108,22 @@ const server = http.createServer(async (req, res) => {
                     object: 'chat.completion.chunk',
                     created: Math.floor(startTime / 1000),
                     model: activeModel,
-                    choices: [{ index: 0, delta: {}, finish_reason: 'stop' }]
+                    choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+                    usage: usageObj
                   })}\n\n`);
                 }
+                // Send usage chunk per OpenAI standard before [DONE]
+                res.write(`data: ${JSON.stringify({
+                  id: 'chatcmpl-' + targetSessionId,
+                  object: 'chat.completion.chunk',
+                  created: Math.floor(startTime / 1000),
+                  model: activeModel,
+                  choices: [],
+                  usage: usageObj
+                })}\n\n`);
                 res.write('data: [DONE]\n\n');
               } else {
-                res.write(`event: done\ndata: ${JSON.stringify({ usage: rpcResult?.usage, durationMs })}\n\n`);
+                res.write(`event: done\ndata: ${JSON.stringify({ usage: usageObj, durationMs })}\n\n`);
               }
               res.end();
             }
@@ -1095,11 +1146,7 @@ const server = http.createServer(async (req, res) => {
                     },
                     finish_reason: 'tool_calls'
                   }],
-                  usage: {
-                    prompt_tokens: rpcResult?.usage?.inputTokens || 0,
-                    completion_tokens: rpcResult?.usage?.outputTokens || 0,
-                    total_tokens: rpcResult?.usage?.totalTokens || 0
-                  }
+                  usage: usageObj
                 }));
               } else {
                 res.end(JSON.stringify({
@@ -1112,11 +1159,7 @@ const server = http.createServer(async (req, res) => {
                     message: { role: 'assistant', content: cleanText },
                     finish_reason: 'stop'
                   }],
-                  usage: {
-                    prompt_tokens: rpcResult?.usage?.inputTokens || 0,
-                    completion_tokens: rpcResult?.usage?.outputTokens || 0,
-                    total_tokens: rpcResult?.usage?.totalTokens || 0
-                  }
+                  usage: usageObj
                 }));
               }
             } else {
@@ -1125,7 +1168,7 @@ const server = http.createServer(async (req, res) => {
                 success: true,
                 text: cleanText,
                 toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-                usage: rpcResult?.usage,
+                usage: usageObj,
                 model: activeModel,
                 durationMs
               }));
