@@ -35,7 +35,7 @@ async function getStatusSectionData() {
     rows.push({
       kind: 'note',
       id: 'quota-account-plan',
-      text: `Akun: ${account.email || 'gjuhdi@gmail.com'} · Plan: ${account.plan || 'Free Tier'}`,
+      text: `Akun: ${account.email || 'gjuhdi@gmail.com'} · Plan: ${account.plan || 'Google AI Pro'}`,
       tone: 'info'
     });
 
