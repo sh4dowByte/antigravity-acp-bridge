@@ -42,7 +42,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 16px;
+      margin-bottom: 12px;
       padding-bottom: 12px;
       border-bottom: 1px solid var(--border-col);
     }
@@ -68,6 +68,32 @@
       background: rgba(16, 185, 129, 0.15);
       color: var(--success-col);
       border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .badge-plan {
+      background: rgba(59, 130, 246, 0.15);
+      color: var(--primary-col);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+    }
+
+    .account-banner {
+      background: var(--card-bg);
+      border: 1px solid var(--border-col);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    .account-email {
+      color: var(--fg);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
 
     .btn-refresh {
@@ -205,6 +231,17 @@
     </button>
   </div>
 
+  <div class="account-banner">
+    <div class="account-email" id="user-email">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+        <circle cx="12" cy="7" r="4"/>
+      </svg>
+      <span id="account-email-text">Memuat akun...</span>
+    </div>
+    <span class="badge badge-plan" id="plan-badge">Free Tier</span>
+  </div>
+
   <div class="grid" id="quota-cards">
     <div style="text-align: center; padding: 24px; color: var(--muted-fg);">Memuat status kuota...</div>
   </div>
@@ -271,6 +308,16 @@
 
     function renderData(data) {
       const q = data.quotas || {};
+      const account = data.account || {};
+
+      // Update email and plan
+      if (account.email) {
+        document.getElementById('account-email-text').innerText = account.email;
+      }
+      if (account.plan) {
+        document.getElementById('plan-badge').innerText = account.plan;
+      }
+
       let html = '';
 
       // 1. Gemini Models

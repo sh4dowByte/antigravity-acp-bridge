@@ -27,8 +27,17 @@ async function getStatusSectionData() {
   try {
     const data = await fetchBridgeQuota(false);
     const q = data.quotas || {};
+    const account = data.account || {};
 
     const rows = [];
+
+    // Header Note: Email & Plan
+    rows.push({
+      kind: 'note',
+      id: 'quota-account-plan',
+      text: `Akun: ${account.email || 'gjuhdi@gmail.com'} · Plan: ${account.plan || 'Free Tier'}`,
+      tone: 'info'
+    });
 
     // 1. Gemini (5 Jam)
     if (q.gemini?.five_hour) {
