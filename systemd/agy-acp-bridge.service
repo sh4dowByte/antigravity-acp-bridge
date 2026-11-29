@@ -1,0 +1,18 @@
+[Unit]
+Description=Antigravity ACP Persistent Bridge Daemon & OpenAI Router
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/agy-acp-bridge
+ExecStart=/usr/bin/node /opt/agy-acp-bridge/server.js
+Restart=always
+RestartSec=3
+Environment=PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=HOME=/root
+Environment=ACP_BRIDGE_PORT=4141
+Environment=ACP_BRIDGE_HOST=127.0.0.1
+
+[Install]
+WantedBy=multi-user.target

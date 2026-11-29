@@ -1,0 +1,94 @@
+// Tambahkan blok provider ini ke dalam file ~/.config/opencode/opencode.jsonc di bawah "providers"
+{
+  "providers": {
+    "antigravity": {
+      "name": "Antigravity (Official ACP)",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:4141/v1"
+      },
+      "models": {
+        "gemini-4-hydrogen-high": {
+          "modelID": "gemini-4-hydrogen-high",
+          "name": "Gemini 4 Hydrogen (High)",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          }
+        },
+        "gemini-4-hydrogen-xhigh": {
+          "modelID": "gemini-4-hydrogen-xhigh",
+          "name": "Gemini 4 Hydrogen (XHigh)",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          }
+        },
+        "gemini-4-hydrogen-medium": {
+          "modelID": "gemini-4-hydrogen-medium",
+          "name": "Gemini 4 Hydrogen (Medium)",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          }
+        },
+        "gemini-4-hydrogen-low": {
+          "modelID": "gemini-4-hydrogen-low",
+          "name": "Gemini 4 Hydrogen (Low)",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          }
+        },
+        "gemini-3.8-flash-high": {
+          "modelID": "gemini-3.8-flash-high",
+          "name": "Gemini 3.8 Flash (High)",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          }
+        },
+        "gemini-3.8-flash-medium": {
+          "modelID": "gemini-3.8-flash-medium",
+          "name": "Gemini 3.8 Flash (Medium)",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          }
+        },
+        "gemini-3.8-flash-low": {
+          "modelID": "gemini-3.8-flash-low",
+          "name": "Gemini 3.8 Flash (Low)",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          }
+        },
+        "claude-sonnet-4-6": {
+          "modelID": "claude-sonnet-4-6",
+          "name": "Claude Sonnet 4.6 (Thinking)",
+          "limit": {
+            "context": 200000,
+            "output": 65536
+          }
+        },
+        "claude-opus-4-6-thinking": {
+          "modelID": "claude-opus-4-6-thinking",
+          "name": "Claude Opus 4.6 (Thinking)",
+          "limit": {
+            "context": 200000,
+            "output": 65536
+          }
+        },
+        "gpt-oss-120b-medium": {
+          "modelID": "gpt-oss-120b-medium",
+          "name": "GPT-OSS 120B (Medium)",
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          }
+        }
+      }
+    }
+  }
+}

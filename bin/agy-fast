@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+
+/**
+ * Fast CLI interface for Antigravity ACP Daemon
+ */
+
+const http = require('http');
+
+const args = process.argv.slice(2);
+let model = '';
+let newSession = false;
+let promptParts = [];
+
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--model' || args[i] === '-m') {
+    model = args[++i];
+  } else if (args[i] === '--new' || args[i] === '-n') {
+    newSession = true;
+  } else {
+    promptParts.push(args[i]);
+  }
+}
+
+const prompt = promptParts.join(' ');
+
+if (!prompt.trim()) {
+  console.log('Usage: agy-fast [--model <model>] [--new] <prompt>');
+  console.log('Options:');
+  console.log('  -m, --model <name>  Pilih model (gemini-4-hydrogen-high, gemini-3.8-flash, claude-sonnet-4-6)');
+  console.log('  -n, --new           Mulai sesi percakapan baru (reset konteks)');
+  console.log('');
+  console.log('Example: agy-fast "Tolong buatkan fungsi sorting di JavaScript"');
+  console.log('         agy-fast --model claude-sonnet-4-6 "Analisis kompleksitas kode ini"');
+  process.exit(1);
+}
+
+const payload = JSON.stringify({
+  prompt,
+  model,
+  cwd: process.cwd(),
+  newSession,
+  stream: true
+});
+
+const req = http.request({
+  hostname: process.env.ACP_BRIDGE_HOST || '127.0.0.1',
+  port: parseInt(process.env.ACP_BRIDGE_PORT || '4141', 10),
+  path: '/prompt',
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(payload)
+  }
+}, (res) => {
+  if (res.statusCode !== 200) {
+    let errBody = '';
+    res.on('data', d => errBody += d);
+    res.on('end', () => {
+      console.error('Error from agy-acp-bridge:', errBody);
+      process.exit(1);
+    });
+    return;
+  }
+
+  let buffer = '';
+  res.on('data', (chunk) => {
+    buffer += chunk.toString();
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+
+    for (const line of lines) {
+      if (line.startsWith('data: ')) {
+        const jsonStr = line.slice(6).trim();
+        try {
+          const parsed = JSON.parse(jsonStr);
+          if (parsed.chunk) {
+            process.stdout.write(parsed.chunk);
+          }
+        } catch (e) {}
+      }
+    }
+  });
+
+  res.on('end', () => {
+    console.log();
+  });
+});
+
+req.on('error', (err) => {
+  console.error('Failed to connect to agy-acp-bridge (Port 4141):', err.message);
+  console.error('Pastikan service agy-acp-bridge sedang aktif: systemctl status agy-acp-bridge');
+  process.exit(1);
+});
+
+req.write(payload);
+req.end();

@@ -1,0 +1,25 @@
+{
+  "name": "antigravity-acp-bridge",
+  "version": "1.0.0",
+  "description": "High-performance OpenAI-compatible router and persistent bridge for Google Antigravity ACP (agy acp)",
+  "main": "server.js",
+  "bin": {
+    "agy-fast": "./bin/agy-fast"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "install-service": "bash install.sh"
+  },
+  "keywords": [
+    "antigravity",
+    "acp",
+    "opencode",
+    "openchamber",
+    "gemini",
+    "claude",
+    "openai-compatible",
+    "bridge"
+  ],
+  "author": "Juhdi",
+  "license": "MIT"
+}
