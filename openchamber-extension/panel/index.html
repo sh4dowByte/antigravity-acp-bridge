@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Antigravity Quota Monitor</title>
+  <style>
+    :root {
+      --bg: var(--background, #0f1117);
+      --fg: var(--foreground, #e2e8f0);
+      --card-bg: var(--card, #1a1d27);
+      --card-fg: var(--card-foreground, #f8fafc);
+      --muted-bg: var(--muted, #242938);
+      --muted-fg: var(--muted-foreground, #94a3b8);
+      --border-col: var(--border, #2d3748);
+      --primary-col: var(--primary, #3b82f6);
+      --success-col: #10b981;
+      --warning-col: #f59e0b;
+      --error-col: #ef4444;
+      --font: var(--font-sans, system-ui, -apple-system, sans-serif);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--fg);
+      font-family: var(--font);
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-col);
+    }
+
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title-group h2 {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--card-fg);
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--success-col);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .btn-refresh {
+      background: var(--muted-bg);
+      color: var(--fg);
+      border: 1px solid var(--border-col);
+      border-radius: var(--radius-sm);
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+
+    .btn-refresh:hover {
+      background: var(--card-bg);
+      border-color: var(--primary-col);
+    }
+
+    .btn-refresh:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-col);
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--card-fg);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .metric-group {
+      margin-bottom: 12px;
+    }
+
+    .metric-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .metric-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    .metric-name {
+      color: var(--muted-fg);
+    }
+
+    .metric-val {
+      font-weight: 600;
+    }
+
+    .progress-bar-bg {
+      background: var(--muted-bg);
+      height: 8px;
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.5s ease-in-out;
+    }
+
+    .fill-success { background: var(--success-col); }
+    .fill-warning { background: var(--warning-col); }
+    .fill-error { background: var(--error-col); }
+
+    .reset-info {
+      font-size: 11px;
+      color: var(--muted-fg);
+      margin-top: 3px;
+    }
+
+    .footer {
+      font-size: 11px;
+      color: var(--muted-fg);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-col);
+    }
+
+    .spin {
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title-group">
+      <h2>Antigravity Quota</h2>
+      <span class="badge" id="status-badge">Active</span>
+    </div>
+    <button class="btn-refresh" id="refresh-btn" onclick="loadQuota(true)">
+      <svg id="refresh-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.3"/>
+      </svg>
+      Refresh
+    </button>
+  </div>
+
+  <div class="grid" id="quota-cards">
+    <div style="text-align: center; padding: 24px; color: var(--muted-fg);">Memuat status kuota...</div>
+  </div>
+
+  <div class="footer">
+    <span id="sync-info">Sync: Bridge 127.0.0.1:4141</span>
+    <span id="last-updated">-</span>
+  </div>
+
+  <script>
+    async function fetchQuotaData(force = false) {
+      if (window.openchamber && typeof window.openchamber.serviceRequest === 'function') {
+        try {
+          const res = await window.openchamber.serviceRequest({
+            method: 'GET',
+            path: force ? '/quota?refresh=true' : '/quota'
+          });
+          if (res && res.body) {
+            return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
+          }
+        } catch (e) {
+          console.warn('serviceRequest error, fallback to direct fetch:', e);
+        }
+      }
+
+      const url = force ? 'http://127.0.0.1:4141/v1/quota?refresh=true' : 'http://127.0.0.1:4141/v1/quota';
+      const resp = await fetch(url);
+      return await resp.json();
+    }
+
+    function getToneClass(pct) {
+      if (pct >= 50) return 'fill-success';
+      if (pct >= 20) return 'fill-warning';
+      return 'fill-error';
+    }
+
+    function getToneColor(pct) {
+      if (pct >= 50) return 'var(--success-col)';
+      if (pct >= 20) return 'var(--warning-col)';
+      return 'var(--error-col)';
+    }
+
+    async function loadQuota(force = false) {
+      const btn = document.getElementById('refresh-btn');
+      const icon = document.getElementById('refresh-icon');
+      btn.disabled = true;
+      icon.classList.add('spin');
+
+      try {
+        const data = await fetchQuotaData(force);
+        renderData(data);
+      } catch (err) {
+        document.getElementById('quota-cards').innerHTML = `
+          <div class="card" style="border-color: var(--error-col);">
+            <div style="color: var(--error-col); font-weight: 600; margin-bottom: 4px;">Gagal mengambil kuota</div>
+            <div style="font-size: 11px; color: var(--muted-fg);">${err.message}</div>
+          </div>
+        `;
+      } finally {
+        btn.disabled = false;
+        icon.classList.remove('spin');
+      }
+    }
+
+    function renderData(data) {
+      const q = data.quotas || {};
+      let html = '';
+
+      // 1. Gemini Models
+      if (q.gemini) {
+        html += renderGroupCard('Gemini Models', [
+          q.gemini.five_hour,
+          q.gemini.weekly
+        ].filter(Boolean));
+      }
+
+      // 2. Non-Gemini Models (Claude & GPT)
+      if (q.non_gemini) {
+        html += renderGroupCard('Non-Gemini (Claude & GPT)', [
+          q.non_gemini.five_hour,
+          q.non_gemini.weekly
+        ].filter(Boolean));
+      }
+
+      document.getElementById('quota-cards').innerHTML = html;
+
+      const dateStr = new Date(data.updated_at || Date.now()).toLocaleTimeString();
+      document.getElementById('last-updated').innerText = `Update: ${dateStr}`;
+      document.getElementById('sync-info').innerText = data.cached ? 'Status: Cache (<30s)' : 'Status: Live sync';
+    }
+
+    function renderGroupCard(title, items) {
+      return `
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+                <line x1="8" y1="21" x2="16" y2="21"/>
+                <line x1="12" y1="17" x2="12" y2="21"/>
+              </svg>
+              ${title}
+            </span>
+          </div>
+          ${items.map(item => `
+            <div class="metric-group">
+              <div class="metric-label-row">
+                <span class="metric-name">${item.label}</span>
+                <span class="metric-val" style="color: ${getToneColor(item.remaining_percent)}">
+                  ${item.remaining_percent}%
+                </span>
+              </div>
+              <div class="progress-bar-bg">
+                <div class="progress-bar-fill ${getToneClass(item.remaining_percent)}" style="width: ${item.remaining_percent}%;"></div>
+              </div>
+              <div class="reset-info">
+                Reset: ${item.reset_in ? item.reset_in : item.reset_time}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    // Load initial
+    loadQuota();
+
+    // Auto-refresh every 30 seconds
+    setInterval(() => loadQuota(false), 30000);
+  </script>
+</body>
+</html>
