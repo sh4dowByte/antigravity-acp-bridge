@@ -40,27 +40,48 @@ Proyek ini menjalankan server **Agent Client Protocol (ACP)** resmi dari Google 
 
 ---
 
-## Cara Pasang di Mesin OpenChamber Lain (One-Click)
+## Cara Pasang di Berbagai Sistem Operasi
 
-### 1. Salin / Clone Repositori Ini ke Mesin Target
+### 🐧 1. Linux (Ubuntu / Debian / Arch / Fedora)
 ```bash
 git clone <URL_REPO_ANDA> /root/antigravity-acp-bridge
 cd /root/antigravity-acp-bridge
-```
-*(Atau gunakan `scp -r root@server-ini:/root/antigravity-acp-bridge /root/`)*
-
-### 2. Jalankan Installer Otomatis
-```bash
 chmod +x install.sh
 sudo ./install.sh
 ```
+*Menggunakan **systemd service** (`systemctl status agy-acp-bridge`).*
 
-Script `install.sh` akan otomatis:
-* Memasang service background `/opt/agy-acp-bridge/`
-* Memasang CLI `/usr/local/bin/agy-fast`
-* Mendaftarkan dan menyalakan systemd service `agy-acp-bridge`
-* Menginjeksi konfigurasi provider Antigravity ke `~/.config/opencode/opencode.jsonc`
-* Memuat ulang OpenCode (`opencode reload`)
+---
+
+### 🍎 2. macOS (Apple Silicon M1/M2/M3/M4 & Intel)
+Buka Terminal di Mac Anda:
+```bash
+git clone <URL_REPO_ANDA> ~/.antigravity-acp-bridge-repo
+cd ~/.antigravity-acp-bridge-repo
+chmod +x install-mac.sh
+./install-mac.sh
+```
+*Menggunakan **macOS LaunchAgent** bawaan (`~/Library/LaunchAgents/com.antigravity.acp-bridge.plist`), otomatis aktif setiap kali login.*
+
+---
+
+### 🪟 3. Windows (Windows 10 / 11)
+Buka **PowerShell** (Run as Administrator jika perlu):
+```powershell
+git clone <URL_REPO_ANDA> "$env:USERPROFILE\antigravity-acp-bridge"
+cd "$env:USERPROFILE\antigravity-acp-bridge"
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+.\install-windows.ps1
+```
+*Menggunakan **VBScript Background Launcher** yang otomatis didaftarkan ke Windows Startup folder, sehingga berjalan tanpa membuka jendela CMD hitam.*
+
+---
+
+### 🐧 4. Windows via WSL2 (Alternatif Terbaik di Windows)
+Jika Anda menggunakan WSL2 (Ubuntu di Windows), jalankan cara **Linux** di dalam terminal WSL2 Anda:
+```bash
+./install.sh
+```
 
 ---
 

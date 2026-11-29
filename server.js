@@ -9,15 +9,19 @@
 const http = require('http');
 const { spawn } = require('child_process');
 const readline = require('readline');
+const os = require('os');
+const path = require('path');
 
 const PORT = parseInt(process.env.ACP_BRIDGE_PORT || '4141', 10);
 const HOST = process.env.ACP_BRIDGE_HOST || '127.0.0.1';
+const IS_WIN = process.platform === 'win32';
+const DEFAULT_CWD = os.homedir();
 
 let agyProcess = null;
 let rl = null;
 let msgId = 1;
 let currentSessionId = null;
-let currentSessionCwd = '/root';
+let currentSessionCwd = DEFAULT_CWD;
 let isReady = false;
 let availableModels = [];
 let currentModel = 'gemini-4-hydrogen';
@@ -29,13 +33,20 @@ function log(...args) {
   console.log(`[${new Date().toISOString()}] [agy-acp-bridge]`, ...args);
 }
 
+function resolveAgyCommand() {
+  if (process.env.AGY_PATH) return process.env.AGY_PATH;
+  return 'agy';
+}
+
 function startAgyAcp() {
-  log('Starting official agy acp process...');
+  const agyCmd = resolveAgyCommand();
+  log(`Starting official agy acp process using '${agyCmd}'...`);
   isReady = false;
   currentSessionId = null;
 
-  agyProcess = spawn('agy', ['acp', '--dangerously-skip-permissions'], {
+  agyProcess = spawn(agyCmd, ['acp', '--dangerously-skip-permissions'], {
     stdio: ['pipe', 'pipe', 'pipe'],
+    shell: IS_WIN,
     env: { ...process.env, TERM: 'xterm-256color' }
   });
 
@@ -71,7 +82,7 @@ function startAgyAcp() {
     clientInfo: { name: 'antigravity-acp-bridge', version: '1.0.0' }
   }).then((res) => {
     log('ACP Initialized successfully:', res.agentInfo?.name || 'Antigravity ACP Server');
-    createNewSession(process.env.HOME || '/root');
+    createNewSession(DEFAULT_CWD);
   }).catch((err) => {
     log('ACP initialize failed:', err.message);
   });
@@ -91,7 +102,7 @@ function sendRpc(method, params) {
   });
 }
 
-async function createNewSession(cwd = '/root') {
+async function createNewSession(cwd = DEFAULT_CWD) {
   try {
     const res = await sendRpc('session/new', { cwd, mcpServers: [] });
     currentSessionId = res.sessionId;
@@ -243,7 +254,7 @@ const server = http.createServer(async (req, res) => {
     let body = '';
     req.on('data', (c) => body += c);
     req.on('end', async () => {
-      let cwd = process.env.HOME || '/root';
+      let cwd = DEFAULT_CWD;
       try {
         if (body) {
           const parsed = JSON.parse(body);
@@ -306,7 +317,7 @@ const server = http.createServer(async (req, res) => {
         // Session selection:
         // For /v1/chat/completions, OpenCode sends full history every turn, so create fresh session
         // For /prompt (CLI / /agy), maintain conversation context per CWD
-        const targetCwd = cwd || currentSessionCwd || '/root';
+        const targetCwd = cwd || currentSessionCwd || DEFAULT_CWD;
         let targetSessionId = sessionsByCwd.get(targetCwd);
 
         if (isChatCompletion || !targetSessionId || data.newSession) {
