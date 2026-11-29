@@ -1,16 +1,16 @@
 # Antigravity ACP Bridge & OpenAI Router
 
-Proyek penghubung resmi antara **Google Antigravity (`agy acp`)** dengan **OpenChamber / OpenCode**.
+A high-performance, persistent bridge and OpenAI-compatible router for the official **Google Antigravity Agent Client Protocol (`agy acp`)**.
 
-Proyek ini menjalankan server **Agent Client Protocol (ACP)** resmi dari Google di background secara *persistent* (24/7), menghilangkan jeda login (*cold-start*), dan mengekspos API standar **OpenAI-compatible** di `http://127.0.0.1:4141/v1` sehingga model-model Antigravity dapat langsung dipilih dari dropdown UI OpenChamber atau terminal.
+This bridge keeps the official Google Antigravity agent process warm in memory 24/7, completely eliminating cold-start and re-authentication delays. It exposes a local OpenAI-compatible API endpoint at `http://127.0.0.1:4141/v1`, allowing Antigravity models to be selected natively in **OpenChamber**, **OpenCode**, or any OpenAI-compatible IDE and client.
 
 ---
 
-## Fitur Utama
+## Key Features
 
-- **Zero Cold-Start:** Proses `agy acp` tetap hidup di RAM (*warm*), respons mulai dalam 1–2 detik tanpa cek login berulang.
-- **Official Google Auth:** 100% menggunakan kuota dan autentikasi akun Google Pro Anda sendiri (tanpa token OpenRouter/pihak ketiga).
-- **10 Model Siap Pakai:**
+- **Zero Cold-Start:** Keeps the official `agy acp` process warm in memory; prompt responses begin streaming in 1–2 seconds without repeating Google login handshakes.
+- **Official Google AI Auth:** Directly uses your personal Google AI Pro / Antigravity subscription credentials (`agy`); no third-party proxies, API tokens, or token-reselling services required.
+- **10 Ready-to-Use Models:**
   - `antigravity/gemini-4-hydrogen-high`
   - `antigravity/gemini-4-hydrogen-xhigh`
   - `antigravity/gemini-4-hydrogen-medium`
@@ -21,122 +21,145 @@ Proyek ini menjalankan server **Agent Client Protocol (ACP)** resmi dari Google 
   - `antigravity/claude-sonnet-4-6` *(Thinking)*
   - `antigravity/claude-opus-4-6-thinking` *(Thinking)*
   - `antigravity/gpt-oss-120b-medium`
-- **Native OpenChamber Integration:** Terdaftar sebagai provider resmi di `opencode.jsonc`.
-- **Fast CLI Tool (`agy-fast`):** Menjalankan prompt secepat kilat dari terminal biasa dengan streaming output.
-- **Multi-Turn Context & File Awareness:** Mengingat riwayat percakapan per folder proyek dan otomatis mengakses file lokal.
-- **Zero External Dependencies:** Dibangun murni menggunakan pustaka bawaan Node.js (sangat ringan, stabil, dan hemat RAM).
+- **Native OpenChamber / OpenCode Integration:** Registered as a first-class provider in `opencode.jsonc`, selectable directly from the model picker dropdown and available for sub-agents.
+- **Fast CLI Interface (`agy-fast`):** Send prompts and stream responses directly from your terminal console.
+- **Multi-Turn Context & File Awareness:** Retains conversation context per project directory while automatically accessing your local project workspace.
+- **Zero External Dependencies:** Built with pure Node.js standard libraries—extremely lightweight, stable, and low RAM footprint.
+- **Cross-Platform:** Out-of-the-box support for Linux (systemd), macOS (launchd), and Windows (PowerShell/Startup).
 
 ---
 
-## Persyaratan di Mesin Target
+## Prerequisites
 
-1. **Linux** (Ubuntu/Debian didukung penuh dengan systemd).
-2. **Node.js v18+** (`node -v`).
-3. **Antigravity CLI (`agy`)** sudah terpasang dan sudah login:
+1. **Operating System:** Linux, macOS, or Windows (10/11).
+2. **Node.js:** v18+ installed (`node -v`).
+3. **Antigravity CLI (`agy`):** Installed and authenticated on your machine:
    ```bash
-   # Cek apakah agy sudah login
    agy models
    ```
 
 ---
 
-## Cara Pasang di Berbagai Sistem Operasi
+## Installation Guide
 
 ### 🐧 1. Linux (Ubuntu / Debian / Arch / Fedora)
+Open your terminal and run:
 ```bash
-git clone <URL_REPO_ANDA> /root/antigravity-acp-bridge
+git clone <YOUR_REPO_URL> /root/antigravity-acp-bridge
 cd /root/antigravity-acp-bridge
 chmod +x install.sh
 sudo ./install.sh
 ```
-*Menggunakan **systemd service** (`systemctl status agy-acp-bridge`).*
+*Manages the background daemon via **systemd service** (`systemctl status agy-acp-bridge`).*
 
 ---
 
 ### 🍎 2. macOS (Apple Silicon M1/M2/M3/M4 & Intel)
-Buka Terminal di Mac Anda:
+Open Terminal on your Mac and run:
 ```bash
-git clone <URL_REPO_ANDA> ~/.antigravity-acp-bridge-repo
+git clone <YOUR_REPO_URL> ~/.antigravity-acp-bridge-repo
 cd ~/.antigravity-acp-bridge-repo
 chmod +x install-mac.sh
 ./install-mac.sh
 ```
-*Menggunakan **macOS LaunchAgent** bawaan (`~/Library/LaunchAgents/com.antigravity.acp-bridge.plist`), otomatis aktif setiap kali login.*
+*Manages the background daemon via native **macOS LaunchAgent** (`~/Library/LaunchAgents/com.antigravity.acp-bridge.plist`), automatically launched on login.*
 
 ---
 
 ### 🪟 3. Windows (Windows 10 / 11)
-Buka **PowerShell** (Run as Administrator jika perlu):
+Open **PowerShell** (Run as Administrator if needed):
 ```powershell
-git clone <URL_REPO_ANDA> "$env:USERPROFILE\antigravity-acp-bridge"
+git clone <YOUR_REPO_URL> "$env:USERPROFILE\antigravity-acp-bridge"
 cd "$env:USERPROFILE\antigravity-acp-bridge"
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\install-windows.ps1
 ```
-*Menggunakan **VBScript Background Launcher** yang otomatis didaftarkan ke Windows Startup folder, sehingga berjalan tanpa membuka jendela CMD hitam.*
+*Uses a **silent background VBScript launcher** registered in the Windows Startup folder (`shell:startup`), running quietly in the background without opening a command prompt window.*
 
 ---
 
-### 🐧 4. Windows via WSL2 (Alternatif Terbaik di Windows)
-Jika Anda menggunakan WSL2 (Ubuntu di Windows), jalankan cara **Linux** di dalam terminal WSL2 Anda:
+### 🐧 4. Windows via WSL2 (Recommended on Windows)
+If your OpenChamber or development environment runs inside WSL2 (Ubuntu on Windows), run the **Linux** installer inside your WSL2 terminal:
 ```bash
 ./install.sh
 ```
 
 ---
 
-## Cara Penggunaan
+## Usage
 
-### 1. Dari Web UI OpenChamber
-Buka OpenChamber di browser, buka menu pemilih model di pojok chat. Model **Antigravity** (seperti `Gemini 4 Hydrogen (High)` atau `Claude Sonnet 4.6 (Thinking)`) akan langsung muncul dan siap digunakan.
+### 1. From OpenChamber Web UI
+1. Open your OpenChamber web interface.
+2. Click the model selector dropdown in the chat header.
+3. Choose any **Antigravity** model (e.g., `Gemini 4 Hydrogen (High)` or `Claude Sonnet 4.6 (Thinking)`).
+4. Start chatting or dispatch sub-agents natively.
 
-### 2. Dari Terminal Console (`agy-fast`)
+### 2. From Terminal Console (`agy-fast`)
 ```bash
-# Tanya langsung (default: Gemini 4 Hydrogen)
-agy-fast "Jelaskan konsep arsitektur microservices"
+# Ask directly using default model (Gemini 4 Hydrogen)
+agy-fast "Explain how Redis cache invalidation works"
 
-# Memilih model tertentu
-agy-fast --model gemini-3.8-flash "Buatkan skrip bash backup PostgreSQL"
-agy-fast --model claude-sonnet-4-6 "Analisis bug concurrency di kode ini"
+# Select a specific model
+agy-fast --model gemini-3.8-flash "Write a PostgreSQL backup script"
+agy-fast --model claude-sonnet-4-6 "Analyze concurrency bottlenecks in this code"
 
-# Mulai sesi percakapan baru (reset konteks lama)
-agy-fast --new "Mulai topik baru dari awal"
+# Start a fresh conversation (reset context)
+agy-fast --new "Start a new discussion topic from scratch"
 ```
 
-### 3. Dari cURL / REST API
+### 3. From cURL / OpenAI API Standard
 ```bash
-# Cek model yang tersedia
+# Check available models
 curl http://127.0.0.1:4141/v1/models
 
-# Chat completions (OpenAI standard)
+# Chat completions request
 curl -X POST http://127.0.0.1:4141/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "gemini-3.8-flash-high",
-    "messages": [{"role": "user", "content": "Halo Antigravity"}]
+    "messages": [
+      {"role": "user", "content": "Hello Antigravity!"}
+    ]
   }'
 ```
 
 ---
 
-## Manajemen Service
+## Service Management
 
+### Linux
 ```bash
-# Cek status daemon
-systemctl status agy-acp-bridge
-
-# Restart daemon
-systemctl restart agy-acp-bridge
-
-# Lihat log realtime
-journalctl -u agy-acp-bridge -f
+systemctl status agy-acp-bridge   # Check status
+systemctl restart agy-acp-bridge  # Restart service
+journalctl -u agy-acp-bridge -f   # View real-time logs
 ```
+
+### macOS
+```bash
+launchctl list | grep antigravity                        # Check status
+launchctl unload ~/Library/LaunchAgents/com.antigravity.acp-bridge.plist  # Stop
+launchctl load -w ~/Library/LaunchAgents/com.antigravity.acp-bridge.plist # Start
+tail -f /tmp/agy-acp-bridge.err                          # View logs
+```
+
+### Windows
+- The bridge runs automatically at startup via Windows Startup folder.
+- To check or stop: Open **Task Manager** $\rightarrow$ Look for `node.exe` under background processes.
 
 ---
 
-## Uninstall
+## Uninstallation
 
-Jika ingin menghapus bersih dari mesin:
+### Linux / macOS
 ```bash
 sudo ./uninstall.sh
 ```
+
+### Windows
+Delete `$env:USERPROFILE\.antigravity-acp-bridge` and remove the shortcut from `shell:startup`.
+
+---
+
+## License
+
+MIT License. Designed for personal interactive development.
