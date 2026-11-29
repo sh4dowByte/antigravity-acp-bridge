@@ -387,7 +387,102 @@ async function extractImageBlock(part, baseCwd) {
   return null;
 }
 
-async function formatMessagesAndExtractImages(messages, baseCwd) {
+function buildToolSystemPrompt(tools) {
+  if (!Array.isArray(tools) || tools.length === 0) return '';
+
+  const toolDescs = tools.map((t) => {
+    const fn = t.function || t;
+    const name = fn.name || 'unnamed_tool';
+    const desc = fn.description || '';
+    const params = fn.parameters ? JSON.stringify(fn.parameters) : '{}';
+    return `- Tool: \`${name}\`\n  Description: ${desc}\n  Schema: \`${params}\``;
+  }).join('\n\n');
+
+  return (
+    `# HARNESS TOOLS SPECIFICATION\n` +
+    `You are an AI model running inside the OpenChamber execution harness. Tools are managed and executed exclusively by OpenChamber.\n` +
+    `Available tools:\n\n` +
+    toolDescs +
+    `\n\n## INSTRUCTIONS FOR USING TOOLS:\n` +
+    `1. Whenever you need to execute an action (e.g. check LXC, run SSH, inspect database, read/edit files), DO NOT attempt to execute commands locally.\n` +
+    `2. You MUST invoke the corresponding tool by outputting a \`\`\`tool_call\`\`\` block:\n` +
+    `\`\`\`tool_call\n` +
+    `{\n` +
+    `  "name": "<exact_tool_name>",\n` +
+    `  "arguments": { <arguments_matching_schema> }\n` +
+    `}\n` +
+    `\`\`\`\n` +
+    `3. OpenChamber will immediately intercept the block, render the native UI tool card, execute the tool in the container, and return the output to you.\n` +
+    `4. Output ONLY the tool_call block without markdown logs or commentary when calling a tool.`
+  );
+}
+
+function parseToolCallsFromText(text) {
+  if (!text) return { cleanText: text || '', toolCalls: [] };
+
+  const toolCalls = [];
+
+  // Match ```tool_call ... ``` or ```json_tool_call ... ```
+  const regexCodeBlock = /```(?:tool_call|json_tool_call)\s*([\s\S]*?)```/gi;
+  let match;
+  while ((match = regexCodeBlock.exec(text)) !== null) {
+    const rawJson = match[1].trim();
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object') {
+        const name = parsed.name || parsed.tool_name || parsed.tool;
+        const args = parsed.arguments !== undefined ? parsed.arguments : (parsed.args || parsed.parameters || {});
+        if (name) {
+          toolCalls.push({
+            id: 'call_' + Math.random().toString(36).substring(2, 11),
+            type: 'function',
+            function: {
+              name: String(name).trim(),
+              arguments: typeof args === 'string' ? args : JSON.stringify(args)
+            }
+          });
+        }
+      }
+    } catch (e) {}
+  }
+
+  // Match <tool_call> ... </tool_call>
+  const regexTag = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi;
+  while ((match = regexTag.exec(text)) !== null) {
+    const rawJson = match[1].trim();
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object') {
+        const name = parsed.name || parsed.tool_name || parsed.tool;
+        const args = parsed.arguments !== undefined ? parsed.arguments : (parsed.args || parsed.parameters || {});
+        if (name) {
+          toolCalls.push({
+            id: 'call_' + Math.random().toString(36).substring(2, 11),
+            type: 'function',
+            function: {
+              name: String(name).trim(),
+              arguments: typeof args === 'string' ? args : JSON.stringify(args)
+            }
+          });
+        }
+      }
+    } catch (e) {}
+  }
+
+  let cleanText = text;
+  if (toolCalls.length > 0) {
+    cleanText = text
+      .replace(/```(?:tool_call|json_tool_call)\s*[\s\S]*?```/gi, '')
+      .replace(/<tool_call>\s*[\s\S]*?<\/tool_call>/gi, '')
+      .replace(/>\s*🔧\s*\*\*Menjalankan tool:\*\*[\s\S]*?\n\n/gi, '')
+      .replace(/>\s*✅\s*\*Selesai[^\n]*\n\n/gi, '')
+      .trim();
+  }
+
+  return { cleanText, toolCalls };
+}
+
+async function formatMessagesAndExtractImages(messages, tools, baseCwd) {
   const images = [];
   const formattedLines = [];
 
@@ -414,7 +509,27 @@ async function formatMessagesAndExtractImages(messages, baseCwd) {
       }
       text = textParts.join('');
     }
-    formattedLines.push(`[${(m.role || 'user').toUpperCase()}]: ${text}`);
+
+    const role = (m.role || 'user').toUpperCase();
+
+    if (role === 'TOOL') {
+      const toolId = m.tool_call_id ? ` [call_id: ${m.tool_call_id}]` : '';
+      formattedLines.push(`[TOOL RESULT${toolId}]:\n${text}`);
+    } else if (role === 'ASSISTANT' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {
+      const callsText = m.tool_calls.map(tc => {
+        const fnName = tc.function?.name || 'tool';
+        const fnArgs = tc.function?.arguments || '{}';
+        return `\`\`\`tool_call\n{\n  "name": "${fnName}",\n  "arguments": ${fnArgs}\n}\n\`\`\``;
+      }).join('\n');
+      formattedLines.push(`[ASSISTANT]:\n${text ? text + '\n\n' : ''}${callsText}`);
+    } else {
+      formattedLines.push(`[${role}]: ${text}`);
+    }
+  }
+
+  if (Array.isArray(tools) && tools.length > 0) {
+    const toolPrompt = buildToolSystemPrompt(tools);
+    formattedLines.unshift(`[SYSTEM]:\n${toolPrompt}`);
   }
 
   return { promptText: formattedLines.join('\n\n'), images };
@@ -510,7 +625,8 @@ function handleAcpMessage(msg) {
 
     if (update?.sessionUpdate === 'agent_message_chunk' && update.content?.text) {
       listener.onChunk(update.content.text);
-    } else if (update?.sessionUpdate === 'tool_call') {
+    } else {
+      log(`ACP update [${sessionId}]:`, JSON.stringify(update));
       if (listener.onTool) listener.onTool(update);
     }
   }
@@ -681,6 +797,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const data = JSON.parse(body || '{}');
+      log(`Incoming request to ${url.pathname}: keys=[${Object.keys(data).join(', ')}], hasTools=${Array.isArray(data.tools) ? data.tools.length : false}`);
       const isChatCompletion = url.pathname === '/v1/chat/completions';
       const requestedModel = data.model;
       const targetCwd = data.cwd || DEFAULT_CWD;
@@ -731,12 +848,14 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      const hasTools = Array.isArray(data.tools) && data.tools.length > 0;
+
       // Extract prompt text & images
       let promptText = '';
       let promptImages = [];
 
       if (Array.isArray(data.messages)) {
-        const extracted = await formatMessagesAndExtractImages(data.messages, targetCwd);
+        const extracted = await formatMessagesAndExtractImages(data.messages, data.tools, targetCwd);
         promptText = extracted.promptText;
         promptImages = extracted.images;
       } else if (data.prompt) {
@@ -815,7 +934,8 @@ const server = http.createServer(async (req, res) => {
         sessionListeners.set(targetSessionId, {
           onChunk: (chunk) => {
             fullText += chunk;
-            if (stream && !res.writableEnded) {
+            // When hasTools is true, buffer chunks so raw ```tool_call blocks are not leaked into the chat stream
+            if (!hasTools && stream && !res.writableEnded) {
               if (isChatCompletion) {
                 res.write(`data: ${JSON.stringify({
                   id: 'chatcmpl-' + targetSessionId,
@@ -830,9 +950,7 @@ const server = http.createServer(async (req, res) => {
             }
           },
           onTool: (toolUpdate) => {
-            if (stream && !isChatCompletion && !res.writableEnded) {
-              res.write(`event: tool\ndata: ${JSON.stringify(toolUpdate)}\n\n`);
-            }
+            log(`ACP internal tool event: ${toolUpdate.name || toolUpdate.title || 'tool'}`);
           }
         });
 
@@ -845,16 +963,62 @@ const server = http.createServer(async (req, res) => {
           sessionListeners.delete(targetSessionId);
           const durationMs = Date.now() - startTime;
 
+          // Check if the model invoked any OpenChamber harness tools
+          const { cleanText, toolCalls } = parseToolCallsFromText(fullText);
+
           if (stream) {
             if (!res.writableEnded) {
               if (isChatCompletion) {
-                res.write(`data: ${JSON.stringify({
-                  id: 'chatcmpl-' + targetSessionId,
-                  object: 'chat.completion.chunk',
-                  created: Math.floor(startTime / 1000),
-                  model: activeModel,
-                  choices: [{ index: 0, delta: {}, finish_reason: 'stop' }]
-                })}\n\n`);
+                if (toolCalls.length > 0) {
+                  log(`Harness tool calls intercepted: ${toolCalls.map(t => t.function.name).join(', ')}`);
+                  // 1. Send clean text delta if any explanation was given before tool call
+                  if (cleanText) {
+                    res.write(`data: ${JSON.stringify({
+                      id: 'chatcmpl-' + targetSessionId,
+                      object: 'chat.completion.chunk',
+                      created: Math.floor(startTime / 1000),
+                      model: activeModel,
+                      choices: [{ index: 0, delta: { content: cleanText }, finish_reason: null }]
+                    })}\n\n`);
+                  }
+                  // 2. Send tool_calls delta with finish_reason "tool_calls"
+                  res.write(`data: ${JSON.stringify({
+                    id: 'chatcmpl-' + targetSessionId,
+                    object: 'chat.completion.chunk',
+                    created: Math.floor(startTime / 1000),
+                    model: activeModel,
+                    choices: [{
+                      index: 0,
+                      delta: {
+                        tool_calls: toolCalls.map((tc, idx) => ({
+                          index: idx,
+                          id: tc.id,
+                          type: 'function',
+                          function: tc.function
+                        }))
+                      },
+                      finish_reason: 'tool_calls'
+                    }]
+                  })}\n\n`);
+                } else {
+                  // No tool call: flush buffered text if hasTools was true
+                  if (hasTools && cleanText) {
+                    res.write(`data: ${JSON.stringify({
+                      id: 'chatcmpl-' + targetSessionId,
+                      object: 'chat.completion.chunk',
+                      created: Math.floor(startTime / 1000),
+                      model: activeModel,
+                      choices: [{ index: 0, delta: { content: cleanText }, finish_reason: null }]
+                    })}\n\n`);
+                  }
+                  res.write(`data: ${JSON.stringify({
+                    id: 'chatcmpl-' + targetSessionId,
+                    object: 'chat.completion.chunk',
+                    created: Math.floor(startTime / 1000),
+                    model: activeModel,
+                    choices: [{ index: 0, delta: {}, finish_reason: 'stop' }]
+                  })}\n\n`);
+                }
                 res.write('data: [DONE]\n\n');
               } else {
                 res.write(`event: done\ndata: ${JSON.stringify({ usage: rpcResult?.usage, durationMs })}\n\n`);
@@ -864,27 +1028,52 @@ const server = http.createServer(async (req, res) => {
           } else {
             if (isChatCompletion) {
               res.writeHead(200, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({
-                id: 'chatcmpl-' + targetSessionId,
-                object: 'chat.completion',
-                created: Math.floor(startTime / 1000),
-                model: activeModel,
-                choices: [{
-                  index: 0,
-                  message: { role: 'assistant', content: fullText },
-                  finish_reason: 'stop'
-                }],
-                usage: {
-                  prompt_tokens: rpcResult?.usage?.inputTokens || 0,
-                  completion_tokens: rpcResult?.usage?.outputTokens || 0,
-                  total_tokens: rpcResult?.usage?.totalTokens || 0
-                }
-              }));
+              if (toolCalls.length > 0) {
+                log(`Harness tool calls intercepted (non-stream): ${toolCalls.map(t => t.function.name).join(', ')}`);
+                res.end(JSON.stringify({
+                  id: 'chatcmpl-' + targetSessionId,
+                  object: 'chat.completion',
+                  created: Math.floor(startTime / 1000),
+                  model: activeModel,
+                  choices: [{
+                    index: 0,
+                    message: {
+                      role: 'assistant',
+                      content: cleanText || null,
+                      tool_calls: toolCalls
+                    },
+                    finish_reason: 'tool_calls'
+                  }],
+                  usage: {
+                    prompt_tokens: rpcResult?.usage?.inputTokens || 0,
+                    completion_tokens: rpcResult?.usage?.outputTokens || 0,
+                    total_tokens: rpcResult?.usage?.totalTokens || 0
+                  }
+                }));
+              } else {
+                res.end(JSON.stringify({
+                  id: 'chatcmpl-' + targetSessionId,
+                  object: 'chat.completion',
+                  created: Math.floor(startTime / 1000),
+                  model: activeModel,
+                  choices: [{
+                    index: 0,
+                    message: { role: 'assistant', content: cleanText },
+                    finish_reason: 'stop'
+                  }],
+                  usage: {
+                    prompt_tokens: rpcResult?.usage?.inputTokens || 0,
+                    completion_tokens: rpcResult?.usage?.outputTokens || 0,
+                    total_tokens: rpcResult?.usage?.totalTokens || 0
+                  }
+                }));
+              }
             } else {
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({
                 success: true,
-                text: fullText,
+                text: cleanText,
+                toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
                 usage: rpcResult?.usage,
                 model: activeModel,
                 durationMs
