@@ -115,6 +115,7 @@ curl http://127.0.0.1:4141/v1/models
 # Chat completions request
 curl -X POST http://127.0.0.1:4141/v1/chat/completions \
   -H "Content-Type: application/json" \
+  -H "X-Conversation-Id: my-chat-123" \
   -d '{
     "model": "gemini-3.8-flash-high",
     "messages": [
@@ -122,6 +123,15 @@ curl -X POST http://127.0.0.1:4141/v1/chat/completions \
     ]
   }'
 ```
+
+For `/v1/chat/completions`, send the same `X-Conversation-Id` (or
+`X-Session-Id`) on every turn in a conversation to reuse its ACP session.
+The bridge compares the incoming message history with the last committed
+history: only appended messages are sent to the existing session. An edit,
+revert, branch, retry, model change, working-directory change, or tool-schema
+change starts a clean ACP session and replays the supplied history. Requests
+without a conversation ID remain stateless. Sessions expire using
+`ACP_SESSION_TTL_MS` (default 2 hours) and share the `ACP_MAX_SESSIONS` limit.
 
 ---
 
