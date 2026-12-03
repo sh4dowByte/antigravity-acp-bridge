@@ -45,3 +45,37 @@ test('history comparison ignores JSON object key order but preserves values', ()
     true
   );
 });
+
+test('continues tool-call history when transport-only fields and argument key order differ', () => {
+  const expected = [
+    { role: 'user', content: 'find a file' },
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [{
+        id: 'call_123',
+        type: 'function',
+        function: { name: 'shell', arguments: '{"command":"pwd","cwd":"/tmp"}' }
+      }]
+    }
+  ];
+  const current = [
+    { role: 'user', content: 'find a file', metadata: { source: 'mobile' } },
+    {
+      role: 'assistant',
+      content: '',
+      tool_calls: [{
+        id: 'call_123',
+        type: 'function',
+        extra: 'ignored',
+        function: { name: 'shell', arguments: '{"cwd":"/tmp","command":"pwd"}' }
+      }],
+      provider_metadata: { request_id: 'abc' }
+    },
+    { role: 'tool', tool_call_id: 'call_123', content: '/workspace' }
+  ];
+
+  const plan = planHistoryAppend(current, expected);
+  assert.equal(plan.append, true);
+  assert.deepEqual(plan.delta, [current[2]]);
+});

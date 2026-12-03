@@ -124,6 +124,18 @@ curl -X POST http://127.0.0.1:4141/v1/chat/completions \
   }'
 ```
 
+### Kelola akun Antigravity dari extension
+
+Di panel **Antigravity Quota**, klik **Tambah akun**, masukkan nama profil, lalu buat profil. Extension menampilkan perintah login yang sesuai OS untuk dijalankan di terminal pada mesin bridge. Selesaikan login Google di sana, kembali ke panel, lalu klik **Saya sudah login**. Profil utama tetap memakai akun di home sistem; profil tambahan dikenali di:
+
+```text
+Linux:   ~/.agy-profiles/<nama-profil>/.gemini/antigravity-cli/antigravity-oauth-token
+macOS:   ~/Library/Application Support/agy-profiles/<nama-profil>/.gemini/antigravity-cli/antigravity-oauth-token
+Windows: %LOCALAPPDATA%\agy-profiles\<nama-profil>\.gemini\antigravity-cli\antigravity-oauth-token
+```
+
+Setiap profil memerlukan token Antigravity yang valid. `agy` tidak menyediakan API login akun untuk extension, jadi autentikasi tetap dilakukan oleh Anda di terminal. Extension tidak menampilkan atau menyalin token. Pada macOS/Windows, isolasi profil bergantung pada apakah versi `agy` menyimpan kredensial di file HOME profil; kredensial yang disimpan global di Keychain/Credential Manager mungkin tidak dapat dipisahkan hanya dengan mengganti direktori. Setelah akun terdeteksi, pilih akun di panel dan tekan **Ganti akun**. Bridge akan me-restart ACP; percakapan yang sedang berjalan akan terputus.
+
 For `/v1/chat/completions`, send the same `X-Conversation-Id` (or
 `X-Session-Id`) on every turn in a conversation to reuse its ACP session.
 The bridge compares the incoming message history with the last committed

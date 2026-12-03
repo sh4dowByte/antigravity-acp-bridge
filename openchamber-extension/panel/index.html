@@ -96,6 +96,68 @@
       gap: 6px;
     }
 
+    .account-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: -6px 0 14px;
+    }
+
+    .account-controls select {
+      min-width: 0;
+      flex: 1;
+      background: var(--card-bg);
+      color: var(--fg);
+      border: 1px solid var(--border-col);
+      border-radius: var(--radius-sm);
+      padding: 7px 9px;
+      font: inherit;
+    }
+
+    .account-controls button {
+      background: var(--primary-col);
+      color: white;
+      border: 0;
+      border-radius: var(--radius-sm);
+      padding: 7px 11px;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .account-controls button:disabled { opacity: .55; cursor: wait; }
+    .account-help { color: var(--muted-fg); font-size: 11px; margin: -8px 0 14px; }
+
+    .account-setup {
+      display: none;
+      background: var(--card-bg);
+      border: 1px solid var(--border-col);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      margin: -4px 0 14px;
+    }
+
+    .account-setup.open { display: block; }
+    .account-setup p { color: var(--muted-fg); font-size: 11px; margin: 8px 0; }
+    .account-setup input {
+      width: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      border: 1px solid var(--border-col);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font: inherit;
+    }
+    .account-setup pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: var(--bg);
+      border-radius: var(--radius-sm);
+      padding: 9px;
+      font: 11px/1.5 var(--font-mono, monospace);
+      user-select: text;
+    }
+    .account-setup .setup-buttons { display: flex; gap: 8px; margin-top: 8px; }
+
     .btn-refresh {
       background: var(--muted-bg);
       color: var(--fg);
@@ -231,6 +293,29 @@
     </button>
   </div>
 
+  <div class="account-controls">
+    <select id="account-select" aria-label="Pilih akun Antigravity" disabled></select>
+    <button id="switch-account-btn" onclick="switchAccount()" disabled>Ganti akun</button>
+  </div>
+  <div class="account-help" id="account-help">Pergantian akun me-restart ACP dan memutus sesi yang sedang berjalan.</div>
+  <div style="margin: -6px 0 14px;">
+    <button class="btn-refresh" id="add-account-toggle" onclick="toggleAccountSetup()">＋ Tambah akun</button>
+  </div>
+  <div class="account-setup" id="account-setup">
+    <strong>Tambah profil akun</strong>
+    <p>Beri nama profil. Setelah dibuat, jalankan perintah login di terminal pada mesin bridge, lalu kembali ke sini untuk memeriksa akun.</p>
+    <input id="new-profile-name" autocomplete="off" placeholder="contoh: kantor" aria-label="Nama profil baru">
+    <div class="setup-buttons">
+      <button class="btn-refresh" id="create-profile-btn" onclick="createAccountProfile()">Buat profil</button>
+      <button class="btn-refresh" id="verify-profile-btn" onclick="verifyAccountProfile()" hidden>Saya sudah login</button>
+    </div>
+    <div id="profile-login-instructions" hidden>
+      <p>Jalankan perintah ini di terminal pada mesin yang menjalankan bridge, lalu selesaikan login Google:</p>
+      <pre id="profile-login-command"></pre>
+      <p>Perintah ini hanya untuk memulai login profil—jangan bagikan token atau isi file kredensial.</p>
+    </div>
+  </div>
+
   <div class="account-banner">
     <div class="account-email" id="user-email">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -251,25 +336,111 @@
     <span id="last-updated">-</span>
   </div>
 
+  <script src="main.js"></script>
   <script>
     async function fetchQuotaData(force = false) {
-      if (window.openchamber && typeof window.openchamber.serviceRequest === 'function') {
-        try {
-          const res = await window.openchamber.serviceRequest({
-            method: 'GET',
-            path: force ? '/quota?refresh=true' : '/quota'
-          });
-          if (res && res.body) {
-            return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
-          }
-        } catch (e) {
-          console.warn('serviceRequest error, fallback to direct fetch:', e);
-        }
-      }
+      const result = await window.openchamber.serviceRequest({
+        method: 'GET',
+        path: '/quota',
+        ...(force ? { query: { refresh: 'true' } } : {})
+      });
+      const data = result?.body ? JSON.parse(result.body) : {};
+      if (result.status >= 400) throw new Error(data.error || `Service HTTP ${result.status}`);
+      return data;
+    }
 
-      const url = force ? 'http://127.0.0.1:4141/v1/quota?refresh=true' : 'http://127.0.0.1:4141/v1/quota';
-      const resp = await fetch(url);
-      return await resp.json();
+    async function serviceCall(method, path, body) {
+      if (!window.openchamber || typeof window.openchamber.serviceRequest !== 'function') {
+        throw new Error('Service extension OpenChamber tidak tersedia.');
+      }
+      const res = await window.openchamber.serviceRequest({
+        method,
+        path,
+        ...(body ? { body: JSON.stringify(body) } : {})
+      });
+      const data = res?.body ? JSON.parse(res.body) : {};
+      if (res?.status >= 400) throw new Error(data.error || `Service HTTP ${res.status}`);
+      if (res?.body) return data;
+      return res;
+    }
+
+    async function loadAccounts() {
+      const data = await serviceCall('GET', '/accounts');
+      const select = document.getElementById('account-select');
+      select.innerHTML = (data.profiles || []).map(profile => {
+        const label = profile.email || (profile.id === 'default' ? 'Akun utama' : profile.id);
+        return `<option value="${profile.id}" ${profile.active ? 'selected' : ''}>${label}${profile.active ? ' (aktif)' : ''}</option>`;
+      }).join('');
+      select.disabled = (data.profiles || []).length < 2;
+      document.getElementById('switch-account-btn').disabled = select.disabled;
+      if (select.disabled) {
+        document.getElementById('account-help').innerText = `Belum ada profil tambahan. Lokasi profil: ${data.profilesRoot}/<nama>.`;
+      }
+    }
+
+    function toggleAccountSetup() {
+      document.getElementById('account-setup').classList.toggle('open');
+    }
+
+    async function createAccountProfile() {
+      const input = document.getElementById('new-profile-name');
+      const name = input.value.trim();
+      const button = document.getElementById('create-profile-btn');
+      button.disabled = true;
+      button.innerText = 'Membuat…';
+      try {
+        const result = await serviceCall('POST', '/accounts/profiles', { id: name });
+        if (result.status !== 'ok') throw new Error(result.error || 'Gagal membuat profil');
+        document.getElementById('profile-login-command').innerText = result.command;
+        document.getElementById('profile-login-instructions').hidden = false;
+        document.getElementById('verify-profile-btn').hidden = false;
+        document.getElementById('account-help').innerText = `Profil "${result.id}" dibuat. Selesaikan login di terminal, lalu klik “Saya sudah login”.`;
+      } catch (err) {
+        document.getElementById('account-help').innerText = `Gagal membuat profil: ${err.message}`;
+      } finally {
+        button.disabled = false;
+        button.innerText = 'Buat profil';
+      }
+    }
+
+    async function verifyAccountProfile() {
+      const desired = document.getElementById('new-profile-name').value.trim();
+      const button = document.getElementById('verify-profile-btn');
+      button.disabled = true;
+      button.innerText = 'Memeriksa…';
+      try {
+        const data = await serviceCall('GET', '/accounts');
+        const profile = (data.profiles || []).find(item => item.id === desired);
+        if (!profile) throw new Error('Token belum ditemukan. Selesaikan login di terminal, lalu coba lagi.');
+        await loadAccounts();
+        document.getElementById('account-select').value = profile.id;
+        document.getElementById('account-help').innerText = `Akun ${profile.email || profile.id} siap digunakan. Tekan “Ganti akun” untuk mengaktifkannya.`;
+      } catch (err) {
+        document.getElementById('account-help').innerText = err.message;
+      } finally {
+        button.disabled = false;
+        button.innerText = 'Saya sudah login';
+      }
+    }
+
+    async function switchAccount() {
+      const button = document.getElementById('switch-account-btn');
+      const desired = document.getElementById('account-select').value;
+      button.disabled = true;
+      button.innerText = 'Mengganti…';
+      document.getElementById('account-help').innerText = 'ACP sedang dimulai ulang; sesi aktif akan terputus.';
+      try {
+        const result = await serviceCall('POST', '/accounts/switch', { profile: desired });
+        if (result.status !== 'ok') throw new Error(result.error || 'Gagal mengganti akun');
+        document.getElementById('account-help').innerText = 'Akun berhasil diganti. Memperbarui kuota…';
+        await loadAccounts();
+        await loadQuota(true);
+      } catch (err) {
+        document.getElementById('account-help').innerText = `Gagal mengganti akun: ${err.message}`;
+      } finally {
+        button.innerText = 'Ganti akun';
+        await loadAccounts().catch(() => {});
+      }
     }
 
     function getToneClass(pct) {
@@ -377,6 +548,9 @@
     }
 
     // Load initial
+    loadAccounts().catch(err => {
+      document.getElementById('account-help').innerText = `Tidak dapat memuat profil: ${err.message}`;
+    });
     loadQuota();
 
     // Auto-refresh every 30 seconds

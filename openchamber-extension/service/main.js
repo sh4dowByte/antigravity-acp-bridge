@@ -151,6 +151,54 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === 'GET' && url.pathname === '/accounts') {
+    try {
+      const resp = await fetch('http://127.0.0.1:4141/v1/accounts', { signal: AbortSignal.timeout(5000) });
+      return reply(res, resp.status, await resp.json());
+    } catch (err) {
+      return reply(res, 502, { error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/accounts/profiles') {
+    try {
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 4096) return reply(res, 413, { error: 'Payload too large' });
+      }
+      const resp = await fetch('http://127.0.0.1:4141/v1/accounts/profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal: AbortSignal.timeout(5000)
+      });
+      return reply(res, resp.status, await resp.json());
+    } catch (err) {
+      return reply(res, 502, { error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/accounts/switch') {
+    try {
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 4096) return reply(res, 413, { error: 'Payload too large' });
+      }
+      const resp = await fetch('http://127.0.0.1:4141/v1/accounts/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal: AbortSignal.timeout(60000)
+      });
+      const result = await resp.json();
+      return reply(res, resp.status, result);
+    } catch (err) {
+      return reply(res, 502, { error: err.message });
+    }
+  }
+
   res.writeHead(404).end('{}');
 });
 
